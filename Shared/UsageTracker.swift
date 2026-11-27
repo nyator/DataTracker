@@ -84,6 +84,21 @@ final class UsageTracker {
         }
     }
 
+    /// Clears everything (settings, bundle usage, daily history, alerts) and
+    /// starts again from zero, as on first install. The current counters are
+    /// kept as the new baseline, so only usage from now on is counted.
+    func resetEverything() {
+        store.withLock {
+            let settings = BudgetSettings()
+            store.saveSettings(settings)
+            // A fresh state's first reading only sets the baseline, so nothing
+            // used before this moment is counted.
+            var state = TrackerState()
+            TrackerEngine.ingest(readCounters(), into: &state, settings: settings, calendar: calendar)
+            store.saveState(state)
+        }
+    }
+
     /// New bundle bought today: start date = today, bundle usage = 0.
     /// Daily history is kept.
     func startNewBundleToday() {

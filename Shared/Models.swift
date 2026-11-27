@@ -17,6 +17,14 @@ struct BudgetSettings: Codable, Equatable {
     /// know what was used before the app was installed.
     var isSetUp: Bool = false
 
+    /// Midnight bundles: data the network sells for a night-time window only
+    /// (MTN's runs 00:00–05:00). When on, mobile data used inside the window is
+    /// counted as midnight data, not against the bundle or the daily budget.
+    var midnightEnabled: Bool = false
+    /// Window start and end, as hours of the day (end is exclusive, end > start).
+    var midnightStartHour: Int = 0
+    var midnightEndHour: Int = 5
+
     init() {}
 
     // Decoded field by field with defaults, so adding settings in a later
@@ -32,6 +40,16 @@ struct BudgetSettings: Codable, Equatable {
         useFixedBudget = try c.decodeIfPresent(Bool.self, forKey: .useFixedBudget) ?? d.useFixedBudget
         fixedDailyBudgetGB = try c.decodeIfPresent(Double.self, forKey: .fixedDailyBudgetGB) ?? d.fixedDailyBudgetGB
         isSetUp = try c.decodeIfPresent(Bool.self, forKey: .isSetUp) ?? d.isSetUp
+        midnightEnabled = try c.decodeIfPresent(Bool.self, forKey: .midnightEnabled) ?? d.midnightEnabled
+        midnightStartHour = try c.decodeIfPresent(Int.self, forKey: .midnightStartHour) ?? d.midnightStartHour
+        midnightEndHour = try c.decodeIfPresent(Int.self, forKey: .midnightEndHour) ?? d.midnightEndHour
+    }
+
+    /// The midnight window's hours, or nil when midnight bundles are off or the window is empty.
+    var midnightHours: Range<Int>? {
+        guard midnightEnabled, midnightStartHour >= 0, midnightEndHour <= 24,
+              midnightStartHour < midnightEndHour else { return nil }
+        return midnightStartHour..<midnightEndHour
     }
 
     /// The alert thresholds in ascending order, without duplicates.
@@ -40,9 +58,30 @@ struct BudgetSettings: Codable, Equatable {
 
 /// Usage recorded for one calendar day.
 struct DayRecord: Codable, Equatable {
+    /// Mobile data counted against the bundle and the daily budget.
     var bytes: Int64 = 0
     /// The daily budget that applied on that day (for coloring history bars).
     var budgetBytes: Int64 = 0
+    /// Wi-Fi data. Shown on its own; never counted against the bundle.
+    var wifiBytes: Int64 = 0
+    /// Mobile data used inside the midnight window, when midnight bundles are on.
+    var midnightBytes: Int64 = 0
+
+    init(bytes: Int64 = 0, budgetBytes: Int64 = 0, wifiBytes: Int64 = 0, midnightBytes: Int64 = 0) {
+        self.bytes = bytes
+        self.budgetBytes = budgetBytes
+        self.wifiBytes = wifiBytes
+        self.midnightBytes = midnightBytes
+    }
+
+    // Records saved before Wi-Fi and midnight tracking have neither field.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bytes = try c.decodeIfPresent(Int64.self, forKey: .bytes) ?? 0
+        budgetBytes = try c.decodeIfPresent(Int64.self, forKey: .budgetBytes) ?? 0
+        wifiBytes = try c.decodeIfPresent(Int64.self, forKey: .wifiBytes) ?? 0
+        midnightBytes = try c.decodeIfPresent(Int64.self, forKey: .midnightBytes) ?? 0
+    }
 }
 
 /// Everything the tracker accumulates. Stored as one JSON blob so a save is
@@ -110,6 +149,13 @@ struct UsageSnapshot: Equatable {
     var lastSampleDate: Date?
     /// False when no pdp_ip interface exists (Simulator, or no cellular hardware).
     var hasCellularInterface: Bool
+    /// Wi-Fi used today. Not part of the budget.
+    var todayWifiBytes: Int64 = 0
+    /// Mobile data used today inside the midnight window. Not part of the budget.
+    var todayMidnightBytes: Int64 = 0
+    var midnightEnabled: Bool = false
+    /// True while the clock is inside the midnight window (and midnight bundles are on).
+    var isMidnightNow: Bool = false
 
     var bundleRemainingBytes: Int64 { max(bundleBytes - bundleUsedBytes, 0) }
     var todayRemainingBytes: Int64 { max(dailyBudgetBytes - todayBytes, 0) }
@@ -145,6 +191,7 @@ struct UsageSnapshot: Equatable {
                              bundleBytes: Int64(gb * 217), bundleUsedBytes: Int64(gb * 68.4), daysLeft: 62,
                              recommendedFromTomorrowBytes: Int64(gb * 2.43), paceBytes: Int64(gb * 1.2),
                              warningPercent: 80, limitPercent: 100,
-                             history: history, lastSampleDate: Date(), hasCellularInterface: true)
+                             history: history, lastSampleDate: Date(), hasCellularInterface: true,
+                             todayWifiBytes: Int64(gb * 0.8))
     }
 }

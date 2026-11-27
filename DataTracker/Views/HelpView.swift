@@ -46,10 +46,15 @@ private struct HelpSection: Identifiable {
             step("Add the widget.", "Long-press your Home Screen, tap Edit → Add Widget, and choose DataTracker."),
         ]),
         HelpSection(id: "Reading the dashboard", icon: "gauge.with.dots.needle.67percent", glow: Theme.green, steps: [
-            step("The ring", "shows how much of today's budget is left. It drains as you use data. Blue is on track, orange means you've reached your first alert, and pink means you're over; past the budget it refills in pink to show by how much."),
-            step("Daily limit, Used today and From tomorrow", "sit under the ring. Tap Daily limit to change it."),
-            step("Insights", "are the cards below: Trend, Bundle, Calendar, Pace, Daily plan and Data left. Tap one for a full page with a chart and an explanation, then swipe or use the arrows to move between them."),
-            step("Pace", "compares your usage with an even spread over the bundle. Ahead means you have data in hand; behind means you'll need to use less to make it last."),
+            step("The ring", "shows how much of today's budget is left. It drains as you use mobile data: blue is on track, orange means you've reached your first alert, and pink means you're over."),
+            step("Today", "splits today's data into mobile data (counted), midnight data and Wi-Fi. Wi-Fi is never counted against your bundle."),
+            step("Bundle", "shows what's left of your bundle and how many days it has to last."),
+            step("Last 7 days", "shows each day's mobile data. Pink days went over budget."),
+        ]),
+        HelpSection(id: "Midnight bundles", icon: "moon.stars.fill", glow: Theme.purple, steps: [
+            step("Bought a night-only bundle?", "Turn on Midnight bundle in Settings and set its hours (MTN's run 00:00–05:00)."),
+            step("Data used in those hours", "is counted as midnight data, not against your main bundle or daily budget."),
+            step("No midnight bundle tonight?", "Turn it off, so night-time use is counted against your main bundle as normal."),
         ]),
         HelpSection(id: "Your daily budget", icon: "calendar", glow: Theme.blue, steps: [
             step("It adapts every day:", "data left at the start of the day ÷ days left. Use less today and tomorrow's budget goes up; use more and it goes down."),

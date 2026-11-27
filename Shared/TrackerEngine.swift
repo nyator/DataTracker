@@ -1,6 +1,6 @@
 import Foundation
 
-/// One reading of the cellular counters plus the clocks needed to interpret it.
+/// One reading of the cellular and Wi-Fi counters plus the clocks needed to interpret it.
 struct CounterReading {
     var counters: [String: UInt32]
     var bootTime: Date?
@@ -33,17 +33,33 @@ enum TrackerEngine {
             let rebooted = CounterMath.didReboot(lastBoot: state.lastBootTime, currentBoot: reading.bootTime,
                                                  lastUptime: state.lastUptime, currentUptime: reading.uptime)
             // After a reboot the old readings mean nothing; every counter starts fresh.
-            let delta = CounterMath.totalDelta(previous: rebooted ? [:] : state.lastCounters,
-                                               current: reading.counters, rebooted: rebooted)
+            let previous = rebooted ? [:] : state.lastCounters
+            let mobile = CounterMath.totalDelta(previous: previous, current: reading.counters, rebooted: rebooted,
+                                                include: CellularCounters.isCellular)
+            let wifi = CounterMath.totalDelta(previous: previous, current: reading.counters, rebooted: rebooted,
+                                              include: CellularCounters.isWifi)
 
             // After a reboot the bytes were used since boot, not since the last reading.
             var from = lastDate
             if rebooted, let boot = reading.bootTime, boot > lastDate { from = boot }
 
+            // Mobile data: inside the midnight window it's midnight data, which
+            // the network bills to the midnight bundle, so it stays out of the
+            // bundle and the daily budget.
             let startKey = DayMath.key(for: settings.startDate, calendar: calendar)
-            for (dayKey, bytes) in DayMath.split(bytes: delta, from: from, to: reading.date, calendar: calendar) {
-                state.days[dayKey, default: DayRecord()].bytes += bytes
-                if dayKey >= startKey { state.bundleUsedBytes += bytes }
+            for segment in DayMath.segments(bytes: mobile, from: from, to: reading.date,
+                                            midnightHours: settings.midnightHours, calendar: calendar) {
+                if segment.isMidnight {
+                    state.days[segment.key, default: DayRecord()].midnightBytes += segment.bytes
+                } else {
+                    state.days[segment.key, default: DayRecord()].bytes += segment.bytes
+                    if segment.key >= startKey { state.bundleUsedBytes += segment.bytes }
+                }
+            }
+
+            // Wi-Fi: recorded on its own, never added to mobile data.
+            for (dayKey, bytes) in DayMath.split(bytes: wifi, from: from, to: reading.date, calendar: calendar) {
+                state.days[dayKey, default: DayRecord()].wifiBytes += bytes
             }
         }
         // With no previous reading (first launch) this reading only sets the
@@ -96,7 +112,8 @@ enum TrackerEngine {
     static func snapshot(of state: TrackerState, settings: BudgetSettings,
                          now: Date, calendar: Calendar = .current) -> UsageSnapshot {
         let todayKey = DayMath.key(for: now, calendar: calendar)
-        let todayBytes = state.days[todayKey]?.bytes ?? 0
+        let todayRecord = state.days[todayKey] ?? DayRecord()
+        let todayBytes = todayRecord.bytes
         let budget = Budget.dailyBudget(settings, bundleUsed: state.bundleUsedBytes,
                                         todayUsed: todayBytes, now: now, calendar: calendar)
         let today = calendar.startOfDay(for: now)
@@ -121,7 +138,11 @@ enum TrackerEngine {
             limitPercent: settings.limitPercent,
             history: history,
             lastSampleDate: state.lastSampleDate,
-            hasCellularInterface: !state.lastCounters.isEmpty
+            hasCellularInterface: state.lastCounters.keys.contains(where: CellularCounters.isCellular),
+            todayWifiBytes: todayRecord.wifiBytes,
+            todayMidnightBytes: todayRecord.midnightBytes,
+            midnightEnabled: settings.midnightHours != nil,
+            isMidnightNow: settings.midnightHours?.contains(calendar.component(.hour, from: now)) ?? false
         )
     }
 

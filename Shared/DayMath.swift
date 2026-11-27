@@ -25,29 +25,60 @@ enum DayMath {
     /// Returns `(dayKey, bytes)` pairs, oldest first, summing exactly to `bytes`.
     static func split(bytes: Int64, from start: Date, to end: Date,
                       calendar: Calendar = .current) -> [(key: String, bytes: Int64)] {
+        segments(bytes: bytes, from: start, to: end, midnightHours: nil, calendar: calendar)
+            .map { (key: $0.key, bytes: $0.bytes) }
+    }
+
+    /// A share of the usage between two readings: which day it belongs to, and
+    /// whether it fell inside the midnight window.
+    struct Segment: Equatable {
+        let key: String
+        let isMidnight: Bool
+        let bytes: Int64
+    }
+
+    /// Like `split`, but also cuts at the start and end of the midnight window
+    /// (e.g. 00:00–05:00) each day, so usage inside the window can be counted
+    /// apart from the bundle. Bytes are shared in proportion to time, as in `split`.
+    ///
+    /// Returns segments oldest first, summing exactly to `bytes`.
+    static func segments(bytes: Int64, from start: Date, to end: Date, midnightHours: Range<Int>?,
+                         calendar: Calendar = .current) -> [Segment] {
         guard bytes > 0 else { return [] }
-        let endKey = key(for: end, calendar: calendar)
-        // Clock went backwards, or both readings are on the same day.
-        guard start < end, key(for: start, calendar: calendar) != endKey else {
-            return [(endKey, bytes)]
+        func inWindow(_ date: Date) -> Bool {
+            guard let hours = midnightHours else { return false }
+            return hours.contains(calendar.component(.hour, from: date))
+        }
+        // Clock went backwards: give it all to the later reading.
+        guard start < end else {
+            return [Segment(key: key(for: end, calendar: calendar), isMidnight: inWindow(end), bytes: bytes)]
         }
 
         let total = end.timeIntervalSince(start)
-        var result: [(key: String, bytes: Int64)] = []
+        var result: [Segment] = []
         var assigned: Int64 = 0
         var segmentStart = start
         while segmentStart < end {
-            let nextMidnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: segmentStart))!
-            let segmentEnd = min(nextMidnight, end)
-            let segmentKey = key(for: segmentStart, calendar: calendar)
+            let dayStart = calendar.startOfDay(for: segmentStart)
+            var boundaries = [calendar.date(byAdding: .day, value: 1, to: dayStart)!]
+            if let hours = midnightHours {
+                for hour in [hours.lowerBound, hours.upperBound] {
+                    if let b = calendar.date(byAdding: .hour, value: hour, to: dayStart), b > segmentStart {
+                        boundaries.append(b)
+                    }
+                }
+            }
+            let segmentEnd = min(boundaries.min()!, end)
+            let share: Int64
             if segmentEnd >= end {
                 // Last segment takes the remainder so rounding never loses a byte.
-                result.append((segmentKey, bytes - assigned))
+                share = bytes - assigned
             } else {
-                let share = Int64((Double(bytes) * segmentEnd.timeIntervalSince(segmentStart) / total).rounded(.down))
-                result.append((segmentKey, share))
-                assigned += share
+                share = Int64((Double(bytes) * segmentEnd.timeIntervalSince(segmentStart) / total).rounded(.down))
             }
+            result.append(Segment(key: key(for: segmentStart, calendar: calendar),
+                                  isMidnight: inWindow(segmentStart), bytes: share))
+            assigned += share
             segmentStart = segmentEnd
         }
         return result.filter { $0.bytes > 0 }

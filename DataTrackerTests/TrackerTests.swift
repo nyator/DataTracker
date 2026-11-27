@@ -231,6 +231,82 @@ final class TrackerEngineTests: XCTestCase {
     }
 }
 
+final class WifiAndMidnightTests: XCTestCase {
+    let cal = TestClock.calendar
+    let boot = Date(timeIntervalSince1970: 1_790_000_000)
+
+    func settings(midnight: Bool = false) -> BudgetSettings {
+        var s = BudgetSettings()
+        s.startDate = TestClock.date(1, 0)
+        s.bundleSizeGB = 1
+        s.durationDays = 90
+        s.midnightEnabled = midnight
+        return s
+    }
+
+    func reading(mobile: UInt32, wifi: UInt32, at date: Date, uptime: TimeInterval) -> CounterReading {
+        CounterReading(counters: ["pdp_ip0.rx": mobile, "en0.rx": wifi], bootTime: boot, uptime: uptime, date: date)
+    }
+
+    func testWifiIsCountedSeparatelyFromMobileData() {
+        var state = TrackerState()
+        let s = settings()
+        TrackerEngine.ingest(reading(mobile: 1_000, wifi: 5_000, at: TestClock.date(10, 9), uptime: 100), into: &state, settings: s, calendar: cal)
+        TrackerEngine.ingest(reading(mobile: 1_300, wifi: 905_000, at: TestClock.date(10, 10), uptime: 3_700), into: &state, settings: s, calendar: cal)
+        XCTAssertEqual(state.days["2026-10-10"]?.bytes, 300, "only mobile data counts")
+        XCTAssertEqual(state.days["2026-10-10"]?.wifiBytes, 900_000)
+        XCTAssertEqual(state.bundleUsedBytes, 300, "Wi-Fi never counts against the bundle")
+    }
+
+    func testWifiOnlyDeviceHasNoCellularInterface() {
+        var state = TrackerState()
+        TrackerEngine.ingest(CounterReading(counters: ["en0.rx": 1, "en0.tx": 1], bootTime: boot, uptime: 1, date: TestClock.date(10, 9)),
+                             into: &state, settings: settings(), calendar: cal)
+        XCTAssertFalse(TrackerEngine.snapshot(of: state, settings: settings(), now: TestClock.date(10, 9), calendar: cal).hasCellularInterface)
+    }
+
+    func testMidnightWindowUsageIsKeptOutOfTheBundle() {
+        var state = TrackerState()
+        let s = settings(midnight: true)   // 00:00–05:00
+        TrackerEngine.ingest(reading(mobile: 0, wifi: 0, at: TestClock.date(10, 22), uptime: 100), into: &state, settings: s, calendar: cal)
+        // 900 bytes over 22:00–07:00: 2 h before midnight, 5 h in the window, 2 h after.
+        TrackerEngine.ingest(reading(mobile: 900, wifi: 0, at: TestClock.date(11, 7), uptime: 32_500), into: &state, settings: s, calendar: cal)
+        XCTAssertEqual(state.days["2026-10-10"]?.bytes, 200)
+        XCTAssertEqual(state.days["2026-10-11"]?.midnightBytes, 500)
+        XCTAssertEqual(state.days["2026-10-11"]?.bytes, 200)
+        XCTAssertEqual(state.bundleUsedBytes, 400, "midnight data doesn't use the bundle")
+    }
+
+    func testMidnightOffCountsEverythingAsBundle() {
+        var state = TrackerState()
+        let s = settings(midnight: false)
+        TrackerEngine.ingest(reading(mobile: 0, wifi: 0, at: TestClock.date(11, 1), uptime: 100), into: &state, settings: s, calendar: cal)
+        TrackerEngine.ingest(reading(mobile: 900, wifi: 0, at: TestClock.date(11, 3), uptime: 7_300), into: &state, settings: s, calendar: cal)
+        XCTAssertEqual(state.days["2026-10-11"]?.bytes, 900)
+        XCTAssertEqual(state.days["2026-10-11"]?.midnightBytes, 0)
+    }
+
+    func testSnapshotKnowsWhenMidnightWindowIsOn() {
+        let s = settings(midnight: true)
+        XCTAssertTrue(TrackerEngine.snapshot(of: TrackerState(), settings: s, now: TestClock.date(11, 2), calendar: cal).isMidnightNow)
+        XCTAssertFalse(TrackerEngine.snapshot(of: TrackerState(), settings: s, now: TestClock.date(11, 5), calendar: cal).isMidnightNow)
+    }
+
+    func testSegmentsLoseNoBytes() {
+        let segs = DayMath.segments(bytes: 1_000_003, from: TestClock.date(10, 3), to: TestClock.date(12, 4),
+                                    midnightHours: 0..<5, calendar: cal)
+        XCTAssertEqual(segs.reduce(0) { $0 + $1.bytes }, 1_000_003)
+    }
+
+    func testOldDayRecordsAndSettingsStillDecode() throws {
+        let day = try JSONDecoder().decode(DayRecord.self, from: Data(#"{"bytes":5,"budgetBytes":7}"#.utf8))
+        XCTAssertEqual(day, DayRecord(bytes: 5, budgetBytes: 7))
+        let settings = try JSONDecoder().decode(BudgetSettings.self, from: Data(#"{"bundleSizeGB":10}"#.utf8))
+        XCTAssertFalse(settings.midnightEnabled)
+        XCTAssertEqual(settings.midnightHours, nil)
+    }
+}
+
 final class UsageTrackerTests: XCTestCase {
     func testPersistsThroughStoreAndCorrection() {
         let suite = "DataTrackerTests.\(UUID().uuidString)"
@@ -256,6 +332,39 @@ final class UsageTrackerTests: XCTestCase {
         counter += 1_000
         uptime += 60
         XCTAssertEqual(tracker.refresh(evaluateAlerts: false).snapshot.bundleUsedBytes, 50 * Int64(Budget.bytesPerGB) + 1_000)
+    }
+}
+
+final class ResetTests: XCTestCase {
+    func testResetEverythingStartsFromZero() {
+        let suite = "DataTrackerTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var counter: UInt32 = 1_000
+        var uptime: TimeInterval = 10
+        let tracker = UsageTracker(store: UsageStore(defaults: defaults, lockURL: nil),
+                                   readCounters: {
+                                       CounterReading(counters: ["pdp_ip0.rx": counter], bootTime: Date(timeIntervalSince1970: 1),
+                                                      uptime: uptime, date: Date())
+                                   })
+        tracker.refresh(evaluateAlerts: false)
+        tracker.setBundleUsed(bytes: 5_000_000)
+        var s = tracker.settings
+        s.bundleSizeGB = 50
+        tracker.updateSettings(s)
+
+        counter += 7_000   // used since the last refresh, before the reset
+        uptime += 60
+        tracker.resetEverything()
+        XCTAssertEqual(tracker.settings, BudgetSettings(), "settings back to defaults")
+        XCTAssertFalse(tracker.settings.isSetUp, "setup shows again")
+        XCTAssertEqual(tracker.snapshot().bundleUsedBytes, 0)
+        XCTAssertEqual(tracker.snapshot().todayBytes, 0, "usage before the reset is not counted")
+
+        counter += 2_000
+        uptime += 60
+        XCTAssertEqual(tracker.refresh(evaluateAlerts: false).snapshot.bundleUsedBytes, 2_000, "counting continues from the reset")
     }
 }
 

@@ -7,8 +7,12 @@ reads the system's cellular byte counters directly. There is no VPN or Network E
   alert and red at the second.
 - **Bundle**: total used of the bundle, data left, days left, and a recommended daily amount from
   tomorrow on.
-- **Insights**: Trend, Bundle, Calendar, Pace, Daily plan and Data left cards, each opening a
-  full-screen page with a chart (Swift Charts). Swipe between pages.
+- **Today**: mobile data, midnight data and Wi-Fi shown separately. Only mobile data outside the
+  midnight window counts against the bundle and the daily budget.
+- **Midnight bundles**: optional. Mobile data used in the midnight window (default 00:00–05:00)
+  is counted as midnight data, not against the main bundle.
+- **Last 7 days**: a small bar chart (Swift Charts). Days over budget are pink.
+- **Reset everything**: Settings → Reset everything clears settings and history and starts from zero.
 - **Alerts**: local notifications at 80% and 100% of the day's budget (both configurable), each at
   most once per day.
 - **Widget**: home screen (small and medium) and lock screen (circular and rectangular).
@@ -70,8 +74,7 @@ DataTracker/                    App target
   BackgroundRefresh.swift         BGTaskScheduler registration, scheduling, handler
   Notifier.swift                  Local notifications
   DashboardModel.swift            View model
-  Insights.swift                  Figures behind the Insights cards (trend, pace, projection)
-  Views/                          Dashboard, Insights cards and detail pages, Settings, Help
+  Views/                          Dashboard, Settings, Daily limit sheet, Help
   Info.plist, DataTracker.entitlements, PrivacyInfo.xcprivacy, Assets.xcassets
 DataTrackerWidget/              Widget extension
   DataTrackerWidget.swift         Timeline provider + views

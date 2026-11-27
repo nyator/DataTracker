@@ -1,22 +1,20 @@
+import Charts
 import SwiftUI
 
+/// The one screen: today's ring, three figures, and three small cards.
 struct DashboardView: View {
     @EnvironmentObject private var model: DashboardModel
     @State private var showLimit = false
-    @State private var openInsight: Insight?
-
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
         let s = model.snapshot
-        let figures = InsightFigures(snapshot: s, settings: model.settings)
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 Header(snapshot: s, fixedBudget: model.settings.useFixedBudget)
 
                 if !s.hasCellularInterface {
                     NoticeCard(systemImage: "antenna.radiowaves.left.and.right.slash",
-                               text: "No cellular interface found. Usage is only measured on an iPhone with mobile data.")
+                               text: "No mobile data connection found. Mobile data is only measured on an iPhone with a SIM.")
                 }
                 if s.daysLeft == 0 && !model.settings.useFixedBudget {
                     NoticeCard(systemImage: "calendar.badge.exclamationmark",
@@ -29,26 +27,11 @@ struct DashboardView: View {
                 TodayHero(snapshot: s)
 
                 StatRow(snapshot: s, isOwnLimit: model.settings.useFixedBudget) { showLimit = true }
+                    .padding(.bottom, 8)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Insights")
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .accessibilityAddTraits(.isHeader)
-
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(Insight.allCases) { insight in
-                            Button {
-                                openInsight = insight
-                            } label: {
-                                InsightCard(insight: insight, figures: figures)
-                            }
-                            .buttonStyle(PressableStyle())
-                        }
-                    }
-                }
-                .padding(.top, 8)
+                TodayCard(snapshot: s)
+                BundleCard(snapshot: s)
+                WeekCard(snapshot: s)
 
                 Footer(lastSample: s.lastSampleDate)
             }
@@ -59,15 +42,10 @@ struct DashboardView: View {
         .animation(.easeInOut(duration: 0.4), value: s.level)
         .refreshable { model.refresh() }
         .sheet(isPresented: $showLimit) { LimitSheet() }
-        .fullScreenCover(item: $openInsight) { insight in
-            InsightPager(start: insight)
-                .environmentObject(model)
-        }
     }
 }
 
-/// "Monday 9 Nov" in a glass pill, days left under it, and the round
-/// Help and Settings buttons on the right.
+/// "Monday 9 Nov" in a glass pill, days left under it, and the Settings button.
 private struct Header: View {
     let snapshot: UsageSnapshot
     let fixedBudget: Bool
@@ -91,20 +69,12 @@ private struct Header: View {
                     .padding(.leading, 10)
             }
             Spacer(minLength: 12)
-            HStack(spacing: 10) {
-                NavigationLink {
-                    HelpView()
-                } label: {
-                    GlassCircle(systemImage: "questionmark")
-                }
-                .accessibilityLabel("How to use")
-                NavigationLink {
-                    SettingsView()
-                } label: {
-                    GlassCircle(systemImage: "gearshape")
-                }
-                .accessibilityLabel("Settings")
+            NavigationLink {
+                SettingsView()
+            } label: {
+                GlassCircle(systemImage: "gearshape")
             }
+            .accessibilityLabel("Settings")
         }
         .padding(.top, 8)
     }
@@ -120,10 +90,10 @@ private struct Header: View {
 private struct TodayHero: View {
     let snapshot: UsageSnapshot
 
-    @ScaledMetric(relativeTo: .largeTitle) private var ringSize: CGFloat = 290
+    @ScaledMetric(relativeTo: .largeTitle) private var ringSize: CGFloat = 270
 
     var body: some View {
-        let size = min(ringSize, 330)
+        let size = min(ringSize, 320)
         let over = snapshot.isOverToday
         HeroRing(fraction: snapshot.ringFraction, colors: snapshot.level.ringColors) {
             VStack(spacing: 6) {
@@ -133,16 +103,13 @@ private struct TodayHero: View {
                 Text(over ? "over today's budget" : "left today")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
-                HStack(spacing: 6) {
-                    Circle().fill(snapshot.level.ringColors.last ?? .white).frame(width: 7, height: 7)
-                    Text(snapshot.level.label)
-                }
-                .font(Theme.caption.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
-                .padding(.top, 4)
+                status
+                    .font(Theme.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .padding(.top, 4)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -151,6 +118,18 @@ private struct TodayHero: View {
         .frame(width: size, height: size)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    /// During the midnight window, data goes to the midnight bundle, so say so.
+    @ViewBuilder private var status: some View {
+        if snapshot.isMidnightNow {
+            Label("Midnight bundle", systemImage: "moon.stars.fill")
+        } else {
+            HStack(spacing: 6) {
+                Circle().fill(snapshot.level.ringColors.last ?? .white).frame(width: 7, height: 7)
+                Text(snapshot.level.label)
+            }
+        }
     }
 }
 
@@ -191,6 +170,111 @@ private struct StatRow: View {
     }
 }
 
+/// Today's data by kind. Only mobile data counts against the budget.
+private struct TodayCard: View {
+    let snapshot: UsageSnapshot
+
+    var body: some View {
+        VStack(spacing: 0) {
+            row("Mobile data", "antenna.radiowaves.left.and.right", snapshot.todayBytes,
+                note: nil, color: snapshot.level.ringColors.last ?? .white)
+            if snapshot.midnightEnabled {
+                Divider().overlay(Theme.hairline)
+                row("Midnight", "moon.stars.fill", snapshot.todayMidnightBytes,
+                    note: "Midnight bundle", color: Palette.magenta)
+            }
+            Divider().overlay(Theme.hairline)
+            row("Wi-Fi", "wifi", snapshot.todayWifiBytes, note: "Not counted", color: Palette.teal)
+        }
+        .plainCard()
+    }
+
+    private func row(_ title: String, _ icon: String, _ bytes: Int64, note: String?, color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).foregroundStyle(.white)
+                if let note {
+                    Text(note).font(.caption).foregroundStyle(Theme.tertiaryText)
+                }
+            }
+            Spacer(minLength: 8)
+            figureText(bytes, font: .body.weight(.semibold), unitFont: .caption)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What's left of the bundle, with a bar.
+private struct BundleCard: View {
+    let snapshot: UsageSnapshot
+
+    var body: some View {
+        let s = snapshot
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Bundle").font(Theme.cardTitle).foregroundStyle(.white)
+                Spacer()
+                Text("\(s.daysLeft) \(s.daysLeft == 1 ? "day" : "days") left")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            (figureText(s.bundleRemainingBytes, font: .title2.weight(.bold), unitFont: .subheadline)
+             + Text(" left of \(DataFormat.string(s.bundleBytes))").font(.subheadline).foregroundColor(Theme.secondaryText))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(Palette.teal)
+                        .frame(width: max(g.size.width * (1 - min(s.bundleFraction, 1)), 8))
+                }
+            }
+            .frame(height: 8)
+        }
+        .plainCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Mobile data for the last 7 days. Days over budget are pink.
+private struct WeekCard: View {
+    let snapshot: UsageSnapshot
+
+    var body: some View {
+        let days = Array(snapshot.history.suffix(7))
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Last 7 days").font(Theme.cardTitle).foregroundStyle(.white)
+            Chart(days) { day in
+                BarMark(x: .value("Day", day.date, unit: .day),
+                        y: .value("GB", Budget.gb(fromBytes: day.bytes)), width: .ratio(0.55))
+                    .foregroundStyle(color(day, isToday: day.id == days.last?.id))
+                    .cornerRadius(4)
+            }
+            .chartYAxis(.hidden)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                        .foregroundStyle(Theme.secondaryText)
+                }
+            }
+            .frame(height: 110)
+        }
+        .plainCard()
+    }
+
+    private func color(_ day: UsageSnapshot.Day, isToday: Bool) -> Color {
+        if day.budgetBytes > 0 && day.bytes > day.budgetBytes { return Color(hex: 0xF472B6) }
+        return isToday ? Palette.skyBlue : Palette.skyBlue.opacity(0.4)
+    }
+}
+
 /// First-run prompt: the counters can't see usage from before the app was
 /// installed, so ask for the bundle's start date and usage so far.
 private struct SetupCard: View {
@@ -201,7 +285,7 @@ private struct SetupCard: View {
             Text("Set up your bundle")
                 .font(Theme.cardTitle)
                 .foregroundStyle(.white)
-            Text("Enter when your bundle started and how much you've used so far (check with MTN, e.g. *138#). Until then, totals only count data used since you installed the app.")
+            Text("Enter your bundle's size, when it started, and how much you've used so far (check with MTN, e.g. *138#).")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)
             HStack(spacing: 8) {
@@ -223,9 +307,7 @@ private struct SetupCard: View {
                 }
             }
         }
-        .padding(Theme.padding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Insight.bundle.tint.card))
+        .plainCard()
     }
 }
 
@@ -237,9 +319,7 @@ private struct NoticeCard: View {
         Label(text, systemImage: systemImage)
             .font(.subheadline)
             .foregroundStyle(.white)
-            .padding(Theme.padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Insight.calendar.tint.card))
+            .plainCard()
     }
 }
 
@@ -247,16 +327,12 @@ private struct Footer: View {
     let lastSample: Date?
 
     var body: some View {
-        VStack(spacing: 4) {
-            if let lastSample {
-                Text("Updated \(lastSample.formatted(.relative(presentation: .named)))")
-            }
-            Text("Background updates run when iOS allows, roughly every 1–3 hours.")
+        if let lastSample {
+            Text("Updated \(lastSample.formatted(.relative(presentation: .named)))")
+                .font(.caption2)
+                .foregroundStyle(Theme.tertiaryText)
+                .padding(.top, 4)
         }
-        .font(.caption2)
-        .foregroundStyle(Theme.tertiaryText)
-        .multilineTextAlignment(.center)
-        .padding(.top, 4)
     }
 }
 

@@ -22,14 +22,7 @@ struct LimitSheet: View {
                     .listRowInsets(EdgeInsets())
 
                     if draft.useFixedBudget {
-                        LabeledContent("Daily limit") {
-                            TextField("GB", value: $draft.fixedDailyBudgetGB,
-                                      format: .number.precision(.fractionLength(0...2)))
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .font(.title3.weight(.medium))
-                            Text("GB").foregroundStyle(.secondary)
-                        }
+                        GBField("Daily limit", value: $draft.fixedDailyBudgetGB)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(Self.presets, id: \.self) { gb in

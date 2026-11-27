@@ -61,6 +61,13 @@ final class DashboardModel: ObservableObject {
         update(s)
     }
 
+    /// Clears everything and starts again from zero (Settings → Reset everything).
+    func resetEverything() {
+        tracker.resetEverything()
+        settings = tracker.settings
+        reloadSnapshot()
+    }
+
     func startNewBundleToday() {
         tracker.startNewBundleToday()
         settings = tracker.settings

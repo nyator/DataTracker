@@ -63,11 +63,14 @@ enum CounterMath {
         return Int64(current)
     }
 
-    /// Sums `delta` over every counter in the current reading.
-    /// Counters that disappeared since the last reading contribute nothing.
-    static func totalDelta(previous: [String: UInt32], current: [String: UInt32], rebooted: Bool) -> Int64 {
+    /// Sums `delta` over the counters in the current reading whose key passes
+    /// `include` (all of them by default). Counters that disappeared since the
+    /// last reading contribute nothing.
+    static func totalDelta(previous: [String: UInt32], current: [String: UInt32], rebooted: Bool,
+                           include: (String) -> Bool = { _ in true }) -> Int64 {
         current.reduce(Int64(0)) { sum, entry in
-            sum + delta(previous: previous[entry.key], current: entry.value, rebooted: rebooted)
+            guard include(entry.key) else { return sum }
+            return sum + delta(previous: previous[entry.key], current: entry.value, rebooted: rebooted)
         }
     }
 

@@ -409,6 +409,48 @@ final class ResetTests: XCTestCase {
     }
 }
 
+final class CorrectionTests: XCTestCase {
+    func makeTracker() -> (UsageTracker, () -> Void) {
+        let suite = "DataTrackerTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let tracker = UsageTracker(store: UsageStore(defaults: defaults, lockURL: nil),
+                                   readCounters: {
+                                       CounterReading(counters: ["pdp_ip0.rx": 0], bootTime: Date(timeIntervalSince1970: 1),
+                                                      uptime: 10, date: Date())
+                                   })
+        return (tracker, { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    func testDataLeftSetsUsedFromBundleSize() {
+        let (tracker, cleanup) = makeTracker()
+        defer { cleanup() }
+        var s = tracker.settings
+        s.bundleSizeGB = 217
+        tracker.updateSettings(s)
+        tracker.setBundleLeft(bytes: Budget.bytes(fromGB: 150))
+        XCTAssertEqual(tracker.snapshot().bundleUsedBytes, Budget.bytes(fromGB: 67))
+        XCTAssertEqual(tracker.snapshot().bundleRemainingBytes, Budget.bytes(fromGB: 150))
+    }
+
+    func testDataLeftIgnoredWithoutBundleSize() {
+        let (tracker, cleanup) = makeTracker()
+        defer { cleanup() }
+        tracker.setBundleLeft(bytes: Budget.bytes(fromGB: 150))
+        XCTAssertEqual(tracker.snapshot().bundleUsedBytes, 0)
+    }
+
+    func testSetMidnightBundleIsForTheUpcomingNight() {
+        let (tracker, cleanup) = makeTracker()
+        defer { cleanup() }
+        tracker.setMidnightBundle(gb: 50, now: TestClock.date(10, 21))
+        XCTAssertEqual(tracker.settings.midnightBundle?.sizeGB, 50)
+        XCTAssertEqual(tracker.settings.midnightBundle?.nightKey,
+                       DayMath.upcomingNightKey(now: TestClock.date(10, 21), hours: 0..<5))
+        tracker.setMidnightBundle(gb: nil)
+        XCTAssertNil(tracker.settings.midnightBundle)
+    }
+}
+
 /// Fixed time zone and dates so tests don't depend on where they run.
 enum TestClock {
     static let calendar: Calendar = {

@@ -20,6 +20,8 @@ final class DashboardModel: ObservableObject {
         Task {
             let result = tracker.refresh(evaluateAlerts: await Notifier.canPost())
             snapshot = result.snapshot
+            // Siri or a Shortcut may have changed settings while the app was away.
+            if tracker.settings != settings { settings = tracker.settings }
             await Notifier.post(thresholds: result.newAlerts, snapshot: result.snapshot)
             WidgetCenter.shared.reloadTimelines(ofKind: AppGroup.widgetKind)
         }
@@ -64,13 +66,16 @@ final class DashboardModel: ObservableObject {
     /// Records a midnight bundle of `gb` for the current or next midnight window,
     /// or removes it when `gb` is nil or 0.
     func setMidnightBundle(gb: Double?) {
-        var s = settings
-        if let gb, gb > 0, let hours = s.midnightHours {
-            s.midnightBundle = MidnightBundle(nightKey: DayMath.upcomingNightKey(now: Date(), hours: hours), sizeGB: gb)
-        } else {
-            s.midnightBundle = nil
-        }
-        update(s)
+        tracker.setMidnightBundle(gb: gb)
+        settings = tracker.settings
+        reloadSnapshot()
+    }
+
+    /// Correction from the balance MTN reports: data left in the bundle.
+    func setBundleLeft(gb: Double) {
+        tracker.setBundleLeft(bytes: Budget.bytes(fromGB: gb))
+        settings = tracker.settings
+        reloadSnapshot()
     }
 
     /// Clears everything and starts again from zero (Settings → Reset everything).

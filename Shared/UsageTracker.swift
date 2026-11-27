@@ -99,6 +99,29 @@ final class UsageTracker {
         }
     }
 
+    /// Manual correction from the balance MTN reports (*138# shows data left):
+    /// used = bundle size − left. Ignored until a bundle size is set.
+    func setBundleLeft(bytes: Int64) {
+        let size = Budget.bytes(fromGB: settings.bundleSizeGB)
+        guard size > 0 else { return }
+        setBundleUsed(bytes: max(size - bytes, 0))
+    }
+
+    /// Records a midnight bundle for the current or next midnight window, or
+    /// removes it when `gb` is nil or 0.
+    func setMidnightBundle(gb: Double?, now: Date = Date()) {
+        store.withLock {
+            var settings = store.loadSettings()
+            if let gb, gb > 0, let hours = settings.midnightHours {
+                settings.midnightBundle = MidnightBundle(
+                    nightKey: DayMath.upcomingNightKey(now: now, hours: hours, calendar: calendar), sizeGB: gb)
+            } else {
+                settings.midnightBundle = nil
+            }
+            store.saveSettings(settings)
+        }
+    }
+
     /// New bundle bought today: start date = today, bundle usage = 0.
     /// Daily history is kept.
     func startNewBundleToday() {

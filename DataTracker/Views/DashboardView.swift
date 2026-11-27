@@ -6,6 +6,7 @@ struct DashboardView: View {
     @EnvironmentObject private var model: DashboardModel
     @State private var showLimit = false
     @State private var showMidnight = false
+    @State private var showBalance = false
 
     var body: some View {
         let s = model.snapshot
@@ -31,7 +32,7 @@ struct DashboardView: View {
                     .padding(.bottom, 8)
 
                 TodayCard(snapshot: s) { showMidnight = true }
-                BundleCard(snapshot: s)
+                BundleCard(snapshot: s) { showBalance = true }
                 WeekCard(snapshot: s)
 
                 Footer(lastSample: s.lastSampleDate)
@@ -44,6 +45,7 @@ struct DashboardView: View {
         .refreshable { model.refresh() }
         .sheet(isPresented: $showLimit) { LimitSheet() }
         .sheet(isPresented: $showMidnight) { MidnightSheet() }
+        .sheet(isPresented: $showBalance) { BalanceSheet() }
     }
 }
 
@@ -251,9 +253,10 @@ private struct TodayCard: View {
     }
 }
 
-/// What's left of the bundle, with a bar.
+/// What's left of the bundle, with a bar, and a button to correct it from MTN.
 private struct BundleCard: View {
     let snapshot: UsageSnapshot
+    let update: () -> Void
 
     var body: some View {
         let s = snapshot
@@ -278,9 +281,16 @@ private struct BundleCard: View {
                 }
             }
             .frame(height: 8)
+            Button(action: update) {
+                Label("Update from MTN", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+            }
+            .padding(.top, 4)
         }
         .plainCard()
-        .accessibilityElement(children: .combine)
     }
 }
 

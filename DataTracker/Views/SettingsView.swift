@@ -7,9 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var draft = BudgetSettings()
-    @State private var usedSoFarGB: Double?
     @State private var confirmNewBundle = false
-    @State private var correctionApplied = false
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var refreshStatus: UIBackgroundRefreshStatus = .available
 
@@ -50,30 +48,12 @@ struct SettingsView: View {
             }
 
             Section {
-                GBField("Used so far", value: $usedSoFarGB,
-                        placeholder: String(format: "%.2f", Budget.gb(fromBytes: model.snapshot.bundleUsedBytes)))
-                // The button appears once there's a value to apply. A disabled
-                // grey button here read like placeholder text.
-                if let gb = usedSoFarGB {
-                    Button {
-                        model.setBundleUsed(gb: gb)
-                        usedSoFarGB = nil
-                        correctionApplied = true
-                        hideKeyboard()
-                    } label: {
-                        Label("Apply: set used to \(gb.formatted(.number.precision(.fractionLength(0...2)))) GB",
-                              systemImage: "checkmark.circle")
-                    }
-                } else if correctionApplied {
-                    Label("Bundle usage updated", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
-
+                BalanceUpdateRows()
                 Button("Start new bundle today", role: .destructive) { confirmNewBundle = true }
             } header: {
-                Text("Correction")
+                Text("Update from MTN")
             } footer: {
-                Text("Check your balance with MTN (e.g. *138#) and enter the bundle total used so far. Tracking continues from that figure.")
+                Text("Tap Check balance, read the data left that MTN shows, and enter it here. Tracking continues from that figure.")
             }
 
             Section {
@@ -136,9 +116,6 @@ struct SettingsView: View {
         }
         .onAppear { draft = model.settings }
         .onChange(of: draft) { _, newValue in model.update(sanitized(newValue)) }
-        .onChange(of: usedSoFarGB) { _, newValue in
-            if newValue != nil { correctionApplied = false }
-        }
         .confirmationDialog("Start a new bundle today?", isPresented: $confirmNewBundle, titleVisibility: .visible) {
             Button("Start new bundle", role: .destructive) {
                 model.startNewBundleToday()
@@ -150,8 +127,6 @@ struct SettingsView: View {
         .confirmationDialog("Reset everything?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset everything", role: .destructive) {
                 model.resetEverything()
-                usedSoFarGB = nil
-                correctionApplied = false
                 dismiss()
             }
         } message: {

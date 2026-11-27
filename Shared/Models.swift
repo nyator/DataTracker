@@ -2,7 +2,8 @@ import Foundation
 
 /// User-configurable bundle and alert settings.
 struct BudgetSettings: Codable, Equatable {
-    var bundleSizeGB: Double = 217
+    /// 0 until the user enters their bundle (also after Reset everything).
+    var bundleSizeGB: Double = 0
     var startDate: Date = Calendar.current.startOfDay(for: Date())
     var durationDays: Int = 90
     /// First alert, as a percentage of today's budget.
@@ -17,13 +18,14 @@ struct BudgetSettings: Codable, Equatable {
     /// know what was used before the app was installed.
     var isSetUp: Bool = false
 
-    /// Midnight bundles: data the network sells for a night-time window only
-    /// (MTN's runs 00:00–05:00). When on, mobile data used inside the window is
-    /// counted as midnight data, not against the bundle or the daily budget.
-    var midnightEnabled: Bool = false
-    /// Window start and end, as hours of the day (end is exclusive, end > start).
+    /// The night-time window midnight bundles cover (MTN's: 00:00–05:00), as
+    /// hours of the day. End is exclusive and after start.
     var midnightStartHour: Int = 0
     var midnightEndHour: Int = 5
+    /// A midnight bundle bought for one night. Mobile data used in that night's
+    /// window goes to it (up to its size) instead of the main bundle. Nil, or a
+    /// past night's, means night-time use counts against the main bundle.
+    var midnightBundle: MidnightBundle?
 
     init() {}
 
@@ -40,20 +42,35 @@ struct BudgetSettings: Codable, Equatable {
         useFixedBudget = try c.decodeIfPresent(Bool.self, forKey: .useFixedBudget) ?? d.useFixedBudget
         fixedDailyBudgetGB = try c.decodeIfPresent(Double.self, forKey: .fixedDailyBudgetGB) ?? d.fixedDailyBudgetGB
         isSetUp = try c.decodeIfPresent(Bool.self, forKey: .isSetUp) ?? d.isSetUp
-        midnightEnabled = try c.decodeIfPresent(Bool.self, forKey: .midnightEnabled) ?? d.midnightEnabled
         midnightStartHour = try c.decodeIfPresent(Int.self, forKey: .midnightStartHour) ?? d.midnightStartHour
         midnightEndHour = try c.decodeIfPresent(Int.self, forKey: .midnightEndHour) ?? d.midnightEndHour
+        midnightBundle = try c.decodeIfPresent(MidnightBundle.self, forKey: .midnightBundle)
     }
 
-    /// The midnight window's hours, or nil when midnight bundles are off or the window is empty.
+    /// The midnight window's hours, or nil if they don't make a valid window.
     var midnightHours: Range<Int>? {
-        guard midnightEnabled, midnightStartHour >= 0, midnightEndHour <= 24,
-              midnightStartHour < midnightEndHour else { return nil }
+        guard midnightStartHour >= 0, midnightEndHour <= 24, midnightStartHour < midnightEndHour else { return nil }
         return midnightStartHour..<midnightEndHour
+    }
+
+    /// The midnight bundle for the current or next window, if one was bought for it.
+    func activeMidnightBundle(now: Date, calendar: Calendar = .current) -> MidnightBundle? {
+        guard let bundle = midnightBundle, let hours = midnightHours else { return nil }
+        return bundle.nightKey == DayMath.upcomingNightKey(now: now, hours: hours, calendar: calendar) ? bundle : nil
     }
 
     /// The alert thresholds in ascending order, without duplicates.
     var thresholds: [Int] { Array(Set([warningPercent, limitPercent])).sorted() }
+}
+
+/// A midnight bundle bought for one night.
+struct MidnightBundle: Codable, Equatable {
+    /// The day whose midnight window it covers, `"yyyy-MM-dd"` (the night of
+    /// Wed→Thu is Thursday's key, since the window starts at 00:00 Thursday).
+    var nightKey: String
+    var sizeGB: Double
+
+    var sizeBytes: Int64 { Budget.bytes(fromGB: sizeGB) }
 }
 
 /// Usage recorded for one calendar day.
@@ -153,17 +170,27 @@ struct UsageSnapshot: Equatable {
     var todayWifiBytes: Int64 = 0
     /// Mobile data used today inside the midnight window. Not part of the budget.
     var todayMidnightBytes: Int64 = 0
-    var midnightEnabled: Bool = false
-    /// True while the clock is inside the midnight window (and midnight bundles are on).
+    /// Size of the midnight bundle for the current or next window, or 0 if none.
+    var midnightBundleBytes: Int64 = 0
+    /// True while inside the window of a night that has a midnight bundle.
     var isMidnightNow: Bool = false
+    var midnightStartHour: Int = 0
+    var midnightEndHour: Int = 5
+
+    /// A midnight bundle is bought for tonight (or the window is running now).
+    var hasMidnightBundle: Bool { midnightBundleBytes > 0 }
 
     var bundleRemainingBytes: Int64 { max(bundleBytes - bundleUsedBytes, 0) }
     var todayRemainingBytes: Int64 { max(dailyBudgetBytes - todayBytes, 0) }
 
     /// Fraction of today's budget used (can exceed 1).
+    /// 0 when there's no budget (no bundle entered yet), so that never reads as "over".
     var todayFraction: Double {
-        dailyBudgetBytes > 0 ? Double(todayBytes) / Double(dailyBudgetBytes) : (todayBytes > 0 ? 1 : 0)
+        dailyBudgetBytes > 0 ? Double(todayBytes) / Double(dailyBudgetBytes) : 0
     }
+
+    /// False until a bundle (or own daily limit) has been entered.
+    var hasBudget: Bool { dailyBudgetBytes > 0 }
 
     var bundleFraction: Double {
         bundleBytes > 0 ? Double(bundleUsedBytes) / Double(bundleBytes) : 0

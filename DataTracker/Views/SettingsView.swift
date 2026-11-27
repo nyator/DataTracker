@@ -77,21 +77,16 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("I use midnight bundles", isOn: $draft.midnightEnabled)
-                if draft.midnightEnabled {
-                    Picker("Starts", selection: $draft.midnightStartHour) {
-                        ForEach(0..<24, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
-                    }
-                    Picker("Ends", selection: $draft.midnightEndHour) {
-                        ForEach(1...24, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
-                    }
+                Picker("Starts", selection: $draft.midnightStartHour) {
+                    ForEach(0..<24, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
+                }
+                Picker("Ends", selection: $draft.midnightEndHour) {
+                    ForEach(1...24, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
                 }
             } header: {
-                Text("Midnight bundle")
+                Text("Midnight bundle hours")
             } footer: {
-                Text(draft.midnightEnabled
-                     ? "Mobile data used from \(Self.hourLabel(draft.midnightStartHour)) to \(Self.hourLabel(draft.midnightEndHour)) is counted as midnight data, not against your bundle or daily budget. Turn this off on nights you don't buy one."
-                     : "Bought data that only works at night, like MTN's 00:00–05:00 bundles? Turn this on so night-time use isn't taken from your main bundle.")
+                Text("When you buy a midnight bundle, add it on the dashboard (Today → Add midnight bundle). Mobile data used in these hours that night goes to it, not your main bundle.")
             }
 
             Section {

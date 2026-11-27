@@ -93,7 +93,7 @@ struct UsageWidgetView: View {
             VStack(spacing: 1) {
                 figureText(s.ringFigureBytes, font: .system(.title3).weight(.bold), unitFont: .caption2.weight(.semibold))
                     .monospacedDigit()
-                Text(s.isOverToday ? "over today" : "left today")
+                Text(s.ringCaption)
                     .font(.caption2)
                     .foregroundStyle(Theme.secondaryText)
             }

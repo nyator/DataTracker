@@ -143,12 +143,24 @@ struct WashBackground: View {
 
 extension UsageSnapshot {
     /// True once today's usage has passed today's budget.
-    var isOverToday: Bool { todayBytes > dailyBudgetBytes }
+    var isOverToday: Bool { hasBudget && todayBytes > dailyBudgetBytes }
 
     /// The lit part of the hero ring: what's left of today's budget, or once
     /// over, how far over (a quarter ring = 25% over).
-    var ringFraction: Double { isOverToday ? todayFraction - 1 : 1 - todayFraction }
+    var ringFraction: Double {
+        guard hasBudget else { return 0 }
+        return isOverToday ? todayFraction - 1 : 1 - todayFraction
+    }
 
     /// The ring's centre figure: left today, or over by.
-    var ringFigureBytes: Int64 { isOverToday ? todayBytes - dailyBudgetBytes : todayRemainingBytes }
+    var ringFigureBytes: Int64 {
+        guard hasBudget else { return todayBytes }
+        return isOverToday ? todayBytes - dailyBudgetBytes : todayRemainingBytes
+    }
+
+    /// The line under the ring's figure.
+    var ringCaption: String {
+        guard hasBudget else { return "used today" }
+        return isOverToday ? "over today" : "left today"
+    }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var model: DashboardModel
     @State private var showLimit = false
+    @State private var showMidnight = false
 
     var body: some View {
         let s = model.snapshot
@@ -29,7 +30,7 @@ struct DashboardView: View {
                 StatRow(snapshot: s, isOwnLimit: model.settings.useFixedBudget) { showLimit = true }
                     .padding(.bottom, 8)
 
-                TodayCard(snapshot: s)
+                TodayCard(snapshot: s) { showMidnight = true }
                 BundleCard(snapshot: s)
                 WeekCard(snapshot: s)
 
@@ -42,6 +43,7 @@ struct DashboardView: View {
         .animation(.easeInOut(duration: 0.4), value: s.level)
         .refreshable { model.refresh() }
         .sheet(isPresented: $showLimit) { LimitSheet() }
+        .sheet(isPresented: $showMidnight) { MidnightSheet() }
     }
 }
 
@@ -100,7 +102,7 @@ private struct TodayHero: View {
                 figureText(snapshot.ringFigureBytes, font: FigureFont.hero, unitFont: .title3.weight(.semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                Text(over ? "over today's budget" : "left today")
+                Text(snapshot.hasBudget ? (over ? "over today's budget" : "left today") : "used today")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
                 status
@@ -124,6 +126,8 @@ private struct TodayHero: View {
     @ViewBuilder private var status: some View {
         if snapshot.isMidnightNow {
             Label("Midnight bundle", systemImage: "moon.stars.fill")
+        } else if !snapshot.hasBudget {
+            Text("No bundle set")
         } else {
             HStack(spacing: 6) {
                 Circle().fill(snapshot.level.ringColors.last ?? .white).frame(width: 7, height: 7)
@@ -173,23 +177,56 @@ private struct StatRow: View {
 /// Today's data by kind. Only mobile data counts against the budget.
 private struct TodayCard: View {
     let snapshot: UsageSnapshot
+    let editMidnight: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             row("Mobile data", "antenna.radiowaves.left.and.right", snapshot.todayBytes,
                 note: nil, color: snapshot.level.ringColors.last ?? .white)
-            if snapshot.midnightEnabled {
-                Divider().overlay(Theme.hairline)
-                row("Midnight", "moon.stars.fill", snapshot.todayMidnightBytes,
-                    note: "Midnight bundle", color: Palette.magenta)
-            }
             Divider().overlay(Theme.hairline)
             row("Wi-Fi", "wifi", snapshot.todayWifiBytes, note: "Not counted", color: Palette.teal)
+            Divider().overlay(Theme.hairline)
+            Button(action: editMidnight) { midnightRow }
+                .buttonStyle(.plain)
+                .accessibilityHint(snapshot.hasMidnightBundle ? "Change or remove tonight's midnight bundle"
+                                                              : "Add a midnight bundle for tonight")
         }
         .plainCard()
     }
 
-    private func row(_ title: String, _ icon: String, _ bytes: Int64, note: String?, color: Color) -> some View {
+    /// The midnight bundle: what's used of it, when it starts, or a prompt to add one.
+    @ViewBuilder private var midnightRow: some View {
+        let s = snapshot
+        let window = "\(SettingsView.hourLabel(s.midnightStartHour))–\(SettingsView.hourLabel(s.midnightEndHour))"
+        if s.isMidnightNow {
+            let usedUp = s.todayMidnightBytes >= s.midnightBundleBytes
+            row("Midnight", "moon.stars.fill", s.todayMidnightBytes,
+                note: usedUp ? "Used up · now counted on your bundle"
+                             : "of \(DataFormat.string(s.midnightBundleBytes)) · until \(SettingsView.hourLabel(s.midnightEndHour))",
+                color: Palette.magenta, chevron: true)
+        } else if s.hasMidnightBundle {
+            row("Midnight", "moon.stars.fill", s.midnightBundleBytes,
+                note: "Tonight \(window)", color: Palette.magenta, chevron: true)
+        } else if s.todayMidnightBytes > 0 {
+            row("Midnight", "moon.stars.fill", s.todayMidnightBytes,
+                note: "Last night · tap to add tonight's", color: Palette.magenta, chevron: true)
+        } else {
+            HStack(spacing: 12) {
+                Image(systemName: "moon.stars")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.magenta)
+                    .frame(width: 24)
+                Text("Add midnight bundle").foregroundStyle(.white)
+                Spacer()
+                Image(systemName: "plus.circle.fill").foregroundStyle(Theme.secondaryText)
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func row(_ title: String, _ icon: String, _ bytes: Int64, note: String?, color: Color,
+                     chevron: Bool = false) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.subheadline.weight(.semibold))
@@ -204,8 +241,12 @@ private struct TodayCard: View {
             Spacer(minLength: 8)
             figureText(bytes, font: .body.weight(.semibold), unitFont: .caption)
                 .monospacedDigit()
+            if chevron {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+            }
         }
         .padding(.vertical, 10)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

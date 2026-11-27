@@ -40,7 +40,8 @@ enum DemoMode {
         var settings = BudgetSettings()
         settings.startDate = calendar.date(byAdding: .day, value: -28, to: calendar.startOfDay(for: now))!
         settings.isSetUp = true
-        settings.midnightEnabled = true
+        settings.bundleSizeGB = 217
+        settings.midnightBundle = MidnightBundle(nightKey: DayMath.upcomingNightKey(now: now, hours: 0..<5), sizeGB: 50)
         store.saveSettings(settings)
 
         var state = TrackerState()

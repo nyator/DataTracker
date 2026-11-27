@@ -235,12 +235,13 @@ final class WifiAndMidnightTests: XCTestCase {
     let cal = TestClock.calendar
     let boot = Date(timeIntervalSince1970: 1_790_000_000)
 
-    func settings(midnight: Bool = false) -> BudgetSettings {
+    /// Window 00:00–05:00. `midnightNight`/`midnightBytes`: a midnight bundle for that night.
+    func settings(midnightNight: String? = nil, midnightBytes: Int64 = 1 << 30) -> BudgetSettings {
         var s = BudgetSettings()
         s.startDate = TestClock.date(1, 0)
         s.bundleSizeGB = 1
         s.durationDays = 90
-        s.midnightEnabled = midnight
+        s.midnightBundle = midnightNight.map { MidnightBundle(nightKey: $0, sizeGB: Budget.gb(fromBytes: midnightBytes)) }
         return s
     }
 
@@ -267,7 +268,7 @@ final class WifiAndMidnightTests: XCTestCase {
 
     func testMidnightWindowUsageIsKeptOutOfTheBundle() {
         var state = TrackerState()
-        let s = settings(midnight: true)   // 00:00–05:00
+        let s = settings(midnightNight: "2026-10-11")   // bundle for the night of 10→11 Oct
         TrackerEngine.ingest(reading(mobile: 0, wifi: 0, at: TestClock.date(10, 22), uptime: 100), into: &state, settings: s, calendar: cal)
         // 900 bytes over 22:00–07:00: 2 h before midnight, 5 h in the window, 2 h after.
         TrackerEngine.ingest(reading(mobile: 900, wifi: 0, at: TestClock.date(11, 7), uptime: 32_500), into: &state, settings: s, calendar: cal)
@@ -277,9 +278,28 @@ final class WifiAndMidnightTests: XCTestCase {
         XCTAssertEqual(state.bundleUsedBytes, 400, "midnight data doesn't use the bundle")
     }
 
-    func testMidnightOffCountsEverythingAsBundle() {
+    func testMidnightBundleOverflowCountsOnMainBundle() {
         var state = TrackerState()
-        let s = settings(midnight: false)
+        let s = settings(midnightNight: "2026-10-11", midnightBytes: 300)
+        TrackerEngine.ingest(reading(mobile: 0, wifi: 0, at: TestClock.date(10, 22), uptime: 100), into: &state, settings: s, calendar: cal)
+        TrackerEngine.ingest(reading(mobile: 900, wifi: 0, at: TestClock.date(11, 7), uptime: 32_500), into: &state, settings: s, calendar: cal)
+        XCTAssertEqual(state.days["2026-10-11"]?.midnightBytes, 300, "midnight bundle fills up to its size")
+        XCTAssertEqual(state.days["2026-10-11"]?.bytes, 200 + 200, "the 200 beyond it counts on the main bundle")
+        XCTAssertEqual(state.bundleUsedBytes, 200 + 400)
+    }
+
+    func testMidnightBundleOnlyCoversItsOwnNight() {
+        var state = TrackerState()
+        let s = settings(midnightNight: "2026-10-12")   // bought for the next night, not this one
+        TrackerEngine.ingest(reading(mobile: 0, wifi: 0, at: TestClock.date(11, 1), uptime: 100), into: &state, settings: s, calendar: cal)
+        TrackerEngine.ingest(reading(mobile: 900, wifi: 0, at: TestClock.date(11, 3), uptime: 7_300), into: &state, settings: s, calendar: cal)
+        XCTAssertEqual(state.days["2026-10-11"]?.bytes, 900)
+        XCTAssertEqual(state.days["2026-10-11"]?.midnightBytes, 0)
+    }
+
+    func testNoMidnightBundleCountsEverythingAsBundle() {
+        var state = TrackerState()
+        let s = settings()
         TrackerEngine.ingest(reading(mobile: 0, wifi: 0, at: TestClock.date(11, 1), uptime: 100), into: &state, settings: s, calendar: cal)
         TrackerEngine.ingest(reading(mobile: 900, wifi: 0, at: TestClock.date(11, 3), uptime: 7_300), into: &state, settings: s, calendar: cal)
         XCTAssertEqual(state.days["2026-10-11"]?.bytes, 900)
@@ -287,9 +307,29 @@ final class WifiAndMidnightTests: XCTestCase {
     }
 
     func testSnapshotKnowsWhenMidnightWindowIsOn() {
-        let s = settings(midnight: true)
+        let s = settings(midnightNight: "2026-10-11")
         XCTAssertTrue(TrackerEngine.snapshot(of: TrackerState(), settings: s, now: TestClock.date(11, 2), calendar: cal).isMidnightNow)
         XCTAssertFalse(TrackerEngine.snapshot(of: TrackerState(), settings: s, now: TestClock.date(11, 5), calendar: cal).isMidnightNow)
+        XCTAssertTrue(TrackerEngine.snapshot(of: TrackerState(), settings: s, now: TestClock.date(10, 21), calendar: cal).hasMidnightBundle,
+                      "bought in the evening: shows as tonight's")
+        XCTAssertFalse(TrackerEngine.snapshot(of: TrackerState(), settings: s, now: TestClock.date(11, 6), calendar: cal).hasMidnightBundle,
+                       "after the window it has expired")
+    }
+
+    func testUpcomingNightKey() {
+        XCTAssertEqual(DayMath.upcomingNightKey(now: TestClock.date(10, 21), hours: 0..<5, calendar: cal), "2026-10-11")
+        XCTAssertEqual(DayMath.upcomingNightKey(now: TestClock.date(11, 2), hours: 0..<5, calendar: cal), "2026-10-11")
+        XCTAssertEqual(DayMath.upcomingNightKey(now: TestClock.date(11, 5), hours: 0..<5, calendar: cal), "2026-10-12")
+    }
+
+    func testNoBundleIsNotOverBudget() {
+        var state = TrackerState()
+        state.days["2026-10-11"] = DayRecord(bytes: 5_000)
+        let snap = TrackerEngine.snapshot(of: state, settings: BudgetSettings(), now: TestClock.date(11, 12), calendar: cal)
+        XCTAssertFalse(snap.hasBudget)
+        XCTAssertFalse(snap.isOverToday)
+        XCTAssertEqual(snap.level, .ok)
+        XCTAssertEqual(snap.ringFigureBytes, 5_000, "shows what was used")
     }
 
     func testSegmentsLoseNoBytes() {
@@ -302,8 +342,8 @@ final class WifiAndMidnightTests: XCTestCase {
         let day = try JSONDecoder().decode(DayRecord.self, from: Data(#"{"bytes":5,"budgetBytes":7}"#.utf8))
         XCTAssertEqual(day, DayRecord(bytes: 5, budgetBytes: 7))
         let settings = try JSONDecoder().decode(BudgetSettings.self, from: Data(#"{"bundleSizeGB":10}"#.utf8))
-        XCTAssertFalse(settings.midnightEnabled)
-        XCTAssertEqual(settings.midnightHours, nil)
+        XCTAssertNil(settings.midnightBundle)
+        XCTAssertEqual(settings.midnightHours, 0..<5)
     }
 }
 
@@ -359,6 +399,7 @@ final class ResetTests: XCTestCase {
         tracker.resetEverything()
         XCTAssertEqual(tracker.settings, BudgetSettings(), "settings back to defaults")
         XCTAssertFalse(tracker.settings.isSetUp, "setup shows again")
+        XCTAssertEqual(tracker.settings.bundleSizeGB, 0, "no bundle size carried over")
         XCTAssertEqual(tracker.snapshot().bundleUsedBytes, 0)
         XCTAssertEqual(tracker.snapshot().todayBytes, 0, "usage before the reset is not counted")
 

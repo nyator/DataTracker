@@ -52,9 +52,9 @@ private struct HelpSection: Identifiable {
             step("Last 7 days", "shows each day's mobile data. Pink days went over budget."),
         ]),
         HelpSection(id: "Midnight bundles", icon: "moon.stars.fill", glow: Theme.purple, steps: [
-            step("Bought a night-only bundle?", "Turn on Midnight bundle in Settings and set its hours (MTN's run 00:00–05:00)."),
-            step("Data used in those hours", "is counted as midnight data, not against your main bundle or daily budget."),
-            step("No midnight bundle tonight?", "Turn it off, so night-time use is counted against your main bundle as normal."),
+            step("Bought a midnight bundle?", "On the dashboard, tap Add midnight bundle under Today and enter its size, e.g. 50 GB. It's for tonight's window (MTN's: 00:00–05:00; change the hours in Settings)."),
+            step("Mobile data used in that window", "goes to the midnight bundle, not your main bundle or daily budget. Once it's used up, the rest counts on your main bundle."),
+            step("Nights without one", "count as normal: night-time use comes off your main bundle. Each midnight bundle covers one night only."),
         ]),
         HelpSection(id: "Your daily budget", icon: "calendar", glow: Theme.blue, steps: [
             step("It adapts every day:", "data left at the start of the day ÷ days left. Use less today and tomorrow's budget goes up; use more and it goes down."),

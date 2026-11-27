@@ -29,6 +29,16 @@ enum DayMath {
             .map { (key: $0.key, bytes: $0.bytes) }
     }
 
+    /// The day key of the current or next midnight window: today's if the clock
+    /// is before today's window has ended, otherwise tomorrow's. A midnight
+    /// bundle bought at 21:00 Wednesday is for Thursday 00:00–05:00.
+    static func upcomingNightKey(now: Date, hours: Range<Int>, calendar: Calendar = .current) -> String {
+        let today = calendar.startOfDay(for: now)
+        let windowEnd = calendar.date(byAdding: .hour, value: hours.upperBound, to: today) ?? today
+        let night = now < windowEnd ? today : (calendar.date(byAdding: .day, value: 1, to: today) ?? today)
+        return key(for: night, calendar: calendar)
+    }
+
     /// A share of the usage between two readings: which day it belongs to, and
     /// whether it fell inside the midnight window.
     struct Segment: Equatable {

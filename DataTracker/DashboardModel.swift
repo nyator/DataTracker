@@ -61,6 +61,18 @@ final class DashboardModel: ObservableObject {
         update(s)
     }
 
+    /// Records a midnight bundle of `gb` for the current or next midnight window,
+    /// or removes it when `gb` is nil or 0.
+    func setMidnightBundle(gb: Double?) {
+        var s = settings
+        if let gb, gb > 0, let hours = s.midnightHours {
+            s.midnightBundle = MidnightBundle(nightKey: DayMath.upcomingNightKey(now: Date(), hours: hours), sizeGB: gb)
+        } else {
+            s.midnightBundle = nil
+        }
+        update(s)
+    }
+
     /// Clears everything and starts again from zero (Settings → Reset everything).
     func resetEverything() {
         tracker.resetEverything()

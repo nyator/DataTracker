@@ -43,17 +43,25 @@ enum TrackerEngine {
             var from = lastDate
             if rebooted, let boot = reading.bootTime, boot > lastDate { from = boot }
 
-            // Mobile data: inside the midnight window it's midnight data, which
-            // the network bills to the midnight bundle, so it stays out of the
-            // bundle and the daily budget.
+            // Mobile data. Inside the midnight window of a night with a midnight
+            // bundle, it goes to that bundle (the network bills it there) until
+            // the bundle is used up; anything beyond, and every other byte,
+            // counts against the main bundle and the daily budget.
             let startKey = DayMath.key(for: settings.startDate, calendar: calendar)
+            let night = settings.midnightBundle
             for segment in DayMath.segments(bytes: mobile, from: from, to: reading.date,
-                                            midnightHours: settings.midnightHours, calendar: calendar) {
-                if segment.isMidnight {
-                    state.days[segment.key, default: DayRecord()].midnightBytes += segment.bytes
-                } else {
-                    state.days[segment.key, default: DayRecord()].bytes += segment.bytes
-                    if segment.key >= startKey { state.bundleUsedBytes += segment.bytes }
+                                            midnightHours: night == nil ? nil : settings.midnightHours,
+                                            calendar: calendar) {
+                var main = segment.bytes
+                if segment.isMidnight, let night, night.nightKey == segment.key {
+                    let room = max(night.sizeBytes - (state.days[segment.key]?.midnightBytes ?? 0), 0)
+                    let toMidnight = min(segment.bytes, room)
+                    state.days[segment.key, default: DayRecord()].midnightBytes += toMidnight
+                    main -= toMidnight
+                }
+                if main > 0 {
+                    state.days[segment.key, default: DayRecord()].bytes += main
+                    if segment.key >= startKey { state.bundleUsedBytes += main }
                 }
             }
 
@@ -113,6 +121,7 @@ enum TrackerEngine {
                          now: Date, calendar: Calendar = .current) -> UsageSnapshot {
         let todayKey = DayMath.key(for: now, calendar: calendar)
         let todayRecord = state.days[todayKey] ?? DayRecord()
+        let activeNight = settings.activeMidnightBundle(now: now, calendar: calendar)
         let todayBytes = todayRecord.bytes
         let budget = Budget.dailyBudget(settings, bundleUsed: state.bundleUsedBytes,
                                         todayUsed: todayBytes, now: now, calendar: calendar)
@@ -141,8 +150,11 @@ enum TrackerEngine {
             hasCellularInterface: state.lastCounters.keys.contains(where: CellularCounters.isCellular),
             todayWifiBytes: todayRecord.wifiBytes,
             todayMidnightBytes: todayRecord.midnightBytes,
-            midnightEnabled: settings.midnightHours != nil,
-            isMidnightNow: settings.midnightHours?.contains(calendar.component(.hour, from: now)) ?? false
+            midnightBundleBytes: activeNight?.sizeBytes ?? 0,
+            isMidnightNow: activeNight?.nightKey == todayKey
+                && (settings.midnightHours?.contains(calendar.component(.hour, from: now)) ?? false),
+            midnightStartHour: settings.midnightStartHour,
+            midnightEndHour: settings.midnightEndHour
         )
     }
 

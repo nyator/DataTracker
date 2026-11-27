@@ -432,6 +432,19 @@ final class CorrectionTests: XCTestCase {
         XCTAssertEqual(tracker.snapshot().bundleRemainingBytes, Budget.bytes(fromGB: 150))
     }
 
+    func testDataLeftExcludesTonightsMidnightBundle() {
+        let (tracker, cleanup) = makeTracker()
+        defer { cleanup() }
+        var s = tracker.settings
+        s.bundleSizeGB = 217
+        tracker.updateSettings(s)
+        tracker.setMidnightBundle(gb: 50)
+        // MTN reports 150 GB: 100 GB main bundle + the 50 GB midnight bundle.
+        tracker.setBundleLeft(bytes: Budget.bytes(fromGB: 150))
+        XCTAssertEqual(tracker.snapshot().bundleRemainingBytes, Budget.bytes(fromGB: 100))
+        XCTAssertEqual(tracker.snapshot().bundleUsedBytes, Budget.bytes(fromGB: 117))
+    }
+
     func testDataLeftIgnoredWithoutBundleSize() {
         let (tracker, cleanup) = makeTracker()
         defer { cleanup() }

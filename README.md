@@ -47,7 +47,7 @@ whenever the widget reloads. The app and widget share a file lock, so they never
   Opening the app now and then, and keeping the widget on the home screen, keeps gaps short.
 - Usage between the last reading and a reboot is lost.
 - On first launch the counters already hold data from before the app was installed. That isn't
-  counted. Enter your real usage under **Settings → Correction** (check it with MTN, e.g. `*138#`).
+  counted. Enter your real usage under **Settings → Correction** (check it with MTN, e.g. `*124#`).
 - iOS decides when background refresh runs. If you force-quit the app from the app switcher, iOS
   stops running its background refreshes until you open it again.
 - Counters include all cellular traffic, including tethering (Personal Hotspot). MTN's count can

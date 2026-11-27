@@ -40,7 +40,7 @@ private struct HelpSection: Identifiable {
     static let all: [HelpSection] = [
         HelpSection(id: "Get started", icon: "flag.checkered", glow: Theme.purple, steps: [
             step("Set your bundle.", "In Settings, enter its size, the day you bought it and how many days it lasts."),
-            step("Enter what you've used so far.", "Check your balance with MTN (e.g. *138#) and type the total used under Correction. The app can't see data used before it was installed."),
+            step("Enter what you've used so far.", "Check your balance with MTN (e.g. *124#) and type the total used under Correction. The app can't see data used before it was installed."),
             step("Allow notifications", "so you get the 80% and 100% alerts."),
             step("Keep Background App Refresh on", "(iOS Settings → General → Background App Refresh) so the app can check while you're not using it."),
             step("Add the widget.", "Long-press your Home Screen, tap Edit → Add Widget, and choose DataTracker."),

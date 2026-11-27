@@ -5,10 +5,10 @@ import WidgetKit
 // so a correction can be spoken ("Update DataTracker data left") or chained
 // into a Shortcuts automation.
 
-/// Data left in the bundle, as MTN reports it (*138#).
+/// Data left, as MTN reports it (*124#): main bundle and midnight bundle together.
 struct SetDataLeftIntent: AppIntent {
     static var title: LocalizedStringResource = "Set Data Left"
-    static var description = IntentDescription("Updates the bundle with the data left that MTN reports (*138#).")
+    static var description = IntentDescription("Updates the bundle with the data left that MTN reports (*124#). Any midnight bundle left is taken off, since MTN counts both together.")
 
     @Parameter(title: "Data left (GB)", requestValueDialog: "How many gigabytes are left?")
     var gigabytes: Double

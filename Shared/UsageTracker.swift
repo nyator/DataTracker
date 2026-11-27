@@ -99,12 +99,24 @@ final class UsageTracker {
         }
     }
 
-    /// Manual correction from the balance MTN reports (*138# shows data left):
+    /// Manual correction from the balance MTN reports (*124# shows data left):
     /// used = bundle size − left. Ignored until a bundle size is set.
+    ///
+    /// MTN's figure lumps the main bundle and any midnight bundle together, so
+    /// what's left of tonight's midnight bundle is taken off first.
     func setBundleLeft(bytes: Int64) {
         let size = Budget.bytes(fromGB: settings.bundleSizeGB)
         guard size > 0 else { return }
-        setBundleUsed(bytes: max(size - bytes, 0))
+        let mainLeft = max(bytes - midnightBundleLeft(), 0)
+        setBundleUsed(bytes: max(size - mainLeft, 0))
+    }
+
+    /// What's left of the midnight bundle for the current or next window: its
+    /// size, less what's been used in the window so far. 0 with no bundle.
+    func midnightBundleLeft(at now: Date = Date()) -> Int64 {
+        let s = snapshot(at: now)
+        guard s.hasMidnightBundle else { return 0 }
+        return max(s.midnightBundleBytes - (s.isMidnightNow ? s.todayMidnightBytes : 0), 0)
     }
 
     /// Records a midnight bundle for the current or next midnight window, or

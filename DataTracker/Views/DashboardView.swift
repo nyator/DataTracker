@@ -336,7 +336,7 @@ private struct SetupCard: View {
             Text("Set up your bundle")
                 .font(Theme.cardTitle)
                 .foregroundStyle(.white)
-            Text("Enter your bundle's size, when it started, and how much you've used so far (check with MTN, e.g. *138#).")
+            Text("Enter your bundle's size, when it started, and how much you've used so far (check with MTN, e.g. *124#).")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)
             HStack(spacing: 8) {

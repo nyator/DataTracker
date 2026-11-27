@@ -4,20 +4,20 @@ import UIKit
 /// MTN's balance code. It's dialled from the Phone app; iOS doesn't let apps
 /// read the reply, so the user reads it and types it in.
 enum BalanceCheck {
-    static let code = "*138#"
+    static let code = "*124#"
 
     /// Copies the code, then tries to open the Phone app with it. Calls back
     /// with whether the Phone app opened (iOS often refuses * and # in links).
     @MainActor
     static func start(completion: @escaping (Bool) -> Void) {
         UIPasteboard.general.string = code
-        guard let url = URL(string: "tel:*138%23") else { completion(false); return }
+        guard let url = URL(string: "tel:*124%23") else { completion(false); return }
         UIApplication.shared.open(url) { completion($0) }
     }
 }
 
 /// Form rows to correct the bundle from MTN's balance: check the balance,
-/// then enter data left (what *138# shows) or data used. Used in Settings and
+/// then enter data left (what *124# shows) or data used. Used in Settings and
 /// in the dashboard's "Update from MTN" sheet.
 struct BalanceUpdateRows: View {
     @EnvironmentObject private var model: DashboardModel
@@ -47,6 +47,11 @@ struct BalanceUpdateRows: View {
         .pickerStyle(.segmented)
 
         GBField(enterLeft ? "Data left" : "Used so far", value: $gb, placeholder: placeholder)
+        if enterLeft, model.midnightBundleLeft > 0 {
+            Text("MTN's figure includes your midnight bundle. DataTracker takes off the \(DataFormat.string(model.midnightBundleLeft)) of it that's left.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
 
         // The button appears once there's a value to apply. A disabled grey
         // button here read like placeholder text.
@@ -68,7 +73,9 @@ struct BalanceUpdateRows: View {
     }
 
     private var placeholder: String {
-        let bytes = enterLeft ? model.snapshot.bundleRemainingBytes : model.snapshot.bundleUsedBytes
+        // Data left is shown the way MTN reports it: main bundle + midnight bundle.
+        let bytes = enterLeft ? model.snapshot.bundleRemainingBytes + model.midnightBundleLeft
+                              : model.snapshot.bundleUsedBytes
         return String(format: "%.2f", Budget.gb(fromBytes: bytes))
     }
 }

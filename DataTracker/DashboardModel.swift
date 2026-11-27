@@ -71,6 +71,9 @@ final class DashboardModel: ObservableObject {
         reloadSnapshot()
     }
 
+    /// What's left of tonight's midnight bundle (MTN's balance includes it).
+    var midnightBundleLeft: Int64 { tracker.midnightBundleLeft() }
+
     /// Correction from the balance MTN reports: data left in the bundle.
     func setBundleLeft(gb: Double) {
         tracker.setBundleLeft(bytes: Budget.bytes(fromGB: gb))
